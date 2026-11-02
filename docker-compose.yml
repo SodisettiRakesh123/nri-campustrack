@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: campustrack
+      POSTGRES_PASSWORD: campustrack_dev
+      POSTGRES_DB: campustrack
+    ports: ["5432:5432"]
+    volumes: [campustrack_pg:/var/lib/postgresql/data]
+  api:
+    build: ./server
+    env_file: .env
+    ports: ["4000:4000"]
+    depends_on: [db]
+  web:
+    build: ./web
+    ports: ["5173:5173"]
+    depends_on: [api]
+volumes:
+  campustrack_pg:

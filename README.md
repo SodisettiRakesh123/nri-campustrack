@@ -1,0 +1,82 @@
+# NRI Institute of Technology — CampusTrack
+
+Starter implementation for a college bus tracking PWA (designed for up to 100 buses and 1,000+ students).
+
+## Included
+- React + TypeScript + Vite installable PWA
+- OpenStreetMap tiles with Leaflet
+- Node.js + Express API
+- PostgreSQL schema and seed data
+- JWT role-based authentication (`ADMIN`, `DRIVER`, `STUDENT`)
+- Socket.IO live bus location broadcast
+- Driver duty check-in and backup-driver acceptance workflow
+- Docker Compose for local PostgreSQL + API + web development
+
+> This is a runnable starter, not a production-certified transport system. Before live deployment, add HTTPS, managed secrets, rate limiting, audit retention, backups, monitoring, consent/privacy notices, and test GPS behavior on real Android devices. Background GPS on mobile browsers is restricted; for reliable driver tracking while the screen is locked, a native driver app or managed GPS hardware may eventually be needed.
+
+## Requirements
+- Node.js 20+
+- Docker Desktop (recommended) or PostgreSQL 15+
+
+## Start locally
+1. Copy `.env.example` to `.env` and change `JWT_SECRET`.
+2. Start database: `docker compose up -d db`
+3. Install and start API:
+   ```bash
+   cd server
+   npm install
+   npm run db:init
+   npm run db:seed
+   npm run dev
+   ```
+4. In another terminal start web:
+   ```bash
+   cd web
+   npm install
+   npm run dev
+   ```
+5. Open http://localhost:5173
+
+API runs at http://localhost:4000. Vite proxies `/api` and `/socket.io` to it.
+
+## Demo accounts
+The seed script creates:
+- Admin: `admin@nri.edu.in` / `ChangeMe123!`
+- Driver: `driver1@nri.edu.in` / `ChangeMe123!`
+- Student: `student1@nri.edu.in` / `ChangeMe123!`
+
+Change all demo passwords before sharing the app. Seed data creates 100 buses, one sample route, one backup driver and demo users.
+
+## Main API
+- `POST /api/auth/login`
+- `GET /api/me`
+- `GET /api/buses` (admin/driver/student)
+- `POST /api/driver/check-in` (driver)
+- `POST /api/driver/location` (driver; broadcasts `bus:location`)
+- `POST /api/driver/report-absence` (driver)
+- `POST /api/admin/assignments` (admin; assign or replace a driver)
+- `GET /api/admin/replacement-requests` (admin)
+- `POST /api/driver/replacement-requests/:id/accept` (driver)
+
+## Backup-driver flow
+1. Admin schedules a primary and backup driver for a bus.
+2. Driver checks in before duty. If absent, admin records the absence (or the future scheduled-duty monitor can do this automatically).
+3. The server creates a replacement request for the eligible backup driver.
+4. Backup driver accepts; the server changes the active assignment while retaining the same bus ID and route.
+5. Student map continues to display the same bus. The UI receives the updated driver assignment.
+
+For safety, this starter requires an admin to trigger absence/replacement. Do not automatically declare a driver absent solely because of one missed GPS ping. Add a configurable grace period and human confirmation for production.
+
+## GPS and map notes
+OpenStreetMap tiles are configured using the community tile endpoint for development. For production at college scale, review the tile usage policy and use a suitable OSM tile provider or self-host tiles. Do not bulk-download tiles.
+
+The demo map uses sample coordinates near the college region. Set real route stops and bus coordinates in the database before operational use. A driver's device must grant location permission and keep the driver page active; mobile browsers may throttle background location.
+
+## Production checklist
+- Replace demo credentials and `JWT_SECRET`.
+- Serve over HTTPS.
+- Configure CORS and rate limits.
+- Add password reset, account provisioning/import, and MFA for administrators.
+- Add route/stop editor, geofencing, ETA engine, notifications, student-to-bus assignment import, and audit UI.
+- Add explicit GPS consent, retention/deletion policy, and role-based access reviews.
+- Load-test 100 buses with 5–10 second location updates.

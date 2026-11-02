@@ -1,0 +1,476 @@
+
+import express from 'express';
+import http from 'node:http';
+import cors from 'cors';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import dotenv from 'dotenv';
+import { Server } from 'socket.io';
+
+import { pool } from './db.js';
+import { auth, allow } from './auth.js';
+import adminBuses from './admin-buses.js';
+import adminDrivers from './admin-drivers.js';
+
+dotenv.config();
+
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.includes('replace-this')) {
+  console.warn('WARNING: Set a strong JWT_SECRET in .env before deployment.');
+}
+
+const app = express();
+const server = http.createServer(app);
+
+const webOrigin = process.env.WEB_ORIGIN || 'http://localhost:5173';
+
+const io = new Server(server, {
+  cors: { origin: webOrigin }
+});
+
+app.use(cors({ origin: webOrigin }));
+app.use(express.json({ limit: '32kb' }));
+
+// HEALTH CHECK
+app.get('/api/health', (_, res) => {
+  res.json({ ok: true, service: 'NRI CampusTrack API' });
+});
+
+// ADMIN MANAGEMENT APIs
+app.use('/api/admin/buses', adminBuses);
+app.use('/api/admin/drivers', adminDrivers);
+
+// LOGIN
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password required' });
+    }
+
+    const q = await pool.query(
+      `SELECT id, name, email, password_hash, role
+       FROM users WHERE email=$1`,
+      [email.toLowerCase()]
+    );
+
+    const u = q.rows[0];
+
+    if (!u || !(await bcrypt.compare(password, u.password_hash))) {
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    const token = jwt.sign(
+      {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: '12h' }
+    );
+
+    res.json({
+      token,
+      user: {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role
+      }
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Login failed' });
+  }
+});
+
+// CURRENT USER
+app.get('/api/me', auth, (req, res) => {
+  res.json({ user: req.user });
+});
+
+// BUS LIST
+app.get('/api/buses', auth, async (req, res) => {
+  try {
+    const studentFilter = req.user.role === 'STUDENT'
+      ? 'JOIN student_bus sb ON sb.bus_id=b.id AND sb.student_id=$1'
+      : '';
+
+    const params = req.user.role === 'STUDENT'
+      ? [req.user.id]
+      : [];
+
+    const q = await pool.query(
+      `SELECT
+        b.id,
+        b.code,
+        b.registration_no,
+        b.capacity,
+        b.status,
+        b.latitude,
+        b.longitude,
+        b.location_updated_at,
+        a.active_driver_id,
+        u.name AS driver_name,
+        r.name AS route_name
+       FROM buses b
+       ${studentFilter}
+       LEFT JOIN assignments a
+         ON a.bus_id=b.id AND a.service_date=CURRENT_DATE
+       LEFT JOIN users u ON u.id=a.active_driver_id
+       LEFT JOIN routes r ON r.id=a.route_id
+       ORDER BY b.code`,
+      params
+    );
+
+    res.json({ buses: q.rows });
+  } catch (error) {
+    console.error('Bus list error:', error);
+    res.status(500).json({ error: 'Unable to load buses' });
+  }
+});
+
+// DRIVER CHECK-IN
+app.post('/api/driver/check-in', auth, allow('DRIVER'), async (req, res) => {
+  try {
+    const q = await pool.query(
+      `UPDATE assignments
+       SET status='CHECKED_IN'
+       WHERE active_driver_id=$1
+       AND service_date=CURRENT_DATE
+       RETURNING id,bus_id`,
+      [req.user.id]
+    );
+
+    if (!q.rowCount) {
+      return res.status(404).json({
+        error: 'No active bus assignment for today'
+      });
+    }
+
+    await pool.query(
+      `INSERT INTO audit_logs(actor_id,action,details)
+       VALUES($1,'DRIVER_CHECK_IN',$2)`,
+      [
+        req.user.id,
+        JSON.stringify({ assignmentId: q.rows[0].id })
+      ]
+    );
+
+    res.json({ ok: true, assignment: q.rows[0] });
+  } catch (error) {
+    console.error('Check-in error:', error);
+    res.status(500).json({ error: 'Check-in failed' });
+  }
+});
+
+// DRIVER GPS LOCATION
+app.post('/api/driver/location', auth, allow('DRIVER'), async (req, res) => {
+  try {
+    const { latitude, longitude } = req.body;
+
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      Math.abs(latitude) > 90 ||
+      Math.abs(longitude) > 180
+    ) {
+      return res.status(400).json({
+        error: 'Valid latitude and longitude required'
+      });
+    }
+
+    const a = await pool.query(
+      `SELECT bus_id
+       FROM assignments
+       WHERE active_driver_id=$1
+       AND service_date=CURRENT_DATE`,
+      [req.user.id]
+    );
+
+    if (!a.rowCount) {
+      return res.status(403).json({
+        error: 'No active bus assignment'
+      });
+    }
+
+    const busId = a.rows[0].bus_id;
+
+    const q = await pool.query(
+      `UPDATE buses
+       SET latitude=$1,
+           longitude=$2,
+           status='ON_ROUTE',
+           location_updated_at=now()
+       WHERE id=$3
+       RETURNING id,code,latitude,longitude,location_updated_at`,
+      [latitude, longitude, busId]
+    );
+
+    const location = q.rows[0];
+
+    io.emit('bus:location', location);
+
+    res.json({ ok: true, location });
+  } catch (error) {
+    console.error('GPS error:', error);
+    res.status(500).json({ error: 'Unable to update GPS location' });
+  }
+});
+
+// CREATE REPLACEMENT REQUEST
+async function createReplacement(assignment, absentDriverId) {
+  const a = await pool.query(
+    `SELECT backup_driver_id
+     FROM assignments
+     WHERE id=$1`,
+    [assignment.id]
+  );
+
+  const backup = a.rows[0]?.backup_driver_id;
+
+  if (!backup) {
+    throw new Error('No backup driver configured');
+  }
+
+  const q = await pool.query(
+    `INSERT INTO replacement_requests
+     (assignment_id,absent_driver_id,backup_driver_id)
+     VALUES($1,$2,$3)
+     RETURNING *`,
+    [assignment.id, absentDriverId, backup]
+  );
+
+  io.emit('replacement:created', {
+    requestId: q.rows[0].id,
+    busId: assignment.bus_id,
+    backupDriverId: backup
+  });
+
+  return q.rows[0];
+}
+
+// DRIVER REPORT ABSENCE
+app.post('/api/driver/report-absence', auth, allow('DRIVER'), async (req, res) => {
+  try {
+    const q = await pool.query(
+      `SELECT id,bus_id
+       FROM assignments
+       WHERE primary_driver_id=$1
+       AND service_date=CURRENT_DATE`,
+      [req.user.id]
+    );
+
+    if (!q.rowCount) {
+      return res.status(404).json({
+        error: 'No primary assignment found'
+      });
+    }
+
+    await createReplacement(q.rows[0], req.user.id);
+
+    res.json({
+      ok: true,
+      message: 'Absence reported; backup driver has been notified.'
+    });
+  } catch (error) {
+    console.error('Absence error:', error);
+    res.status(409).json({ error: error.message });
+  }
+});
+
+// ADMIN REPORT ABSENCE
+app.post('/api/admin/assignments/:id/report-absence', auth, allow('ADMIN'), async (req, res) => {
+  try {
+    const q = await pool.query(
+      `SELECT id,bus_id,primary_driver_id
+       FROM assignments
+       WHERE id=$1 AND service_date=CURRENT_DATE`,
+      [req.params.id]
+    );
+
+    if (!q.rowCount) {
+      return res.status(404).json({ error: 'Assignment not found' });
+    }
+
+    const request = await createReplacement(
+      q.rows[0],
+      q.rows[0].primary_driver_id
+    );
+
+    res.json({ ok: true, request });
+  } catch (error) {
+    res.status(409).json({ error: error.message });
+  }
+});
+
+// ADMIN VIEW REPLACEMENT REQUESTS
+app.get('/api/admin/replacement-requests', auth, allow('ADMIN'), async (req, res) => {
+  try {
+    const q = await pool.query(
+      `SELECT
+        rr.*,
+        b.code AS bus_code,
+        u.name AS backup_name
+       FROM replacement_requests rr
+       JOIN assignments a ON a.id=rr.assignment_id
+       JOIN buses b ON b.id=a.bus_id
+       JOIN users u ON u.id=rr.backup_driver_id
+       WHERE rr.status='PENDING'
+       ORDER BY rr.created_at DESC`
+    );
+
+    res.json({ requests: q.rows });
+  } catch (error) {
+    res.status(500).json({ error: 'Unable to load replacement requests' });
+  }
+});
+
+// DRIVER VIEW REPLACEMENT REQUESTS
+app.get('/api/driver/replacement-requests', auth, allow('DRIVER'), async (req, res) => {
+  try {
+    const q = await pool.query(
+      `SELECT
+        rr.id,
+        rr.status,
+        rr.created_at,
+        b.code AS bus_code,
+        r.name AS route_name
+       FROM replacement_requests rr
+       JOIN assignments a ON a.id=rr.assignment_id
+       JOIN buses b ON b.id=a.bus_id
+       LEFT JOIN routes r ON r.id=a.route_id
+       WHERE rr.backup_driver_id=$1
+       AND rr.status='PENDING'
+       ORDER BY rr.created_at DESC`,
+      [req.user.id]
+    );
+
+    res.json({ requests: q.rows });
+  } catch (error) {
+    res.status(500).json({ error: 'Unable to load driver requests' });
+  }
+});
+
+// DRIVER ACCEPT REPLACEMENT
+app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), async (req, res) => {
+  const c = await pool.connect();
+
+  try {
+    await c.query('BEGIN');
+
+    const r = await c.query(
+      `SELECT *
+       FROM replacement_requests
+       WHERE id=$1
+       FOR UPDATE`,
+      [req.params.id]
+    );
+
+    if (!r.rowCount || r.rows[0].status !== 'PENDING') {
+      throw new Error('Request is no longer available');
+    }
+
+    const rr = r.rows[0];
+
+    if (rr.backup_driver_id !== req.user.id) {
+      throw new Error('This request is assigned to another driver');
+    }
+
+    await c.query(
+      `UPDATE assignments
+       SET active_driver_id=$1,status='REASSIGNED'
+       WHERE id=$2`,
+      [req.user.id, rr.assignment_id]
+    );
+
+    await c.query(
+      `UPDATE replacement_requests
+       SET status='ACCEPTED',accepted_at=now()
+       WHERE id=$1`,
+      [rr.id]
+    );
+
+    await c.query(
+      `INSERT INTO audit_logs(actor_id,action,details)
+       VALUES($1,'BACKUP_DRIVER_ACCEPTED',$2)`,
+      [
+        req.user.id,
+        JSON.stringify({ assignmentId: rr.assignment_id })
+      ]
+    );
+
+    await c.query('COMMIT');
+
+    io.emit('assignment:changed', {
+      assignmentId: rr.assignment_id,
+      newDriverId: req.user.id
+    });
+
+    res.json({
+      ok: true,
+      message: 'You are now assigned to this bus.'
+    });
+  } catch (error) {
+    await c.query('ROLLBACK');
+    res.status(409).json({ error: error.message });
+  } finally {
+    c.release();
+  }
+});
+
+// ADMIN CREATE OR UPDATE ASSIGNMENT
+app.post('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
+  try {
+    const {
+      busId,
+      routeId,
+      primaryDriverId,
+      backupDriverId
+    } = req.body;
+
+    if (!busId || !primaryDriverId) {
+      return res.status(400).json({
+        error: 'busId and primaryDriverId required'
+      });
+    }
+
+    const q = await pool.query(
+      `INSERT INTO assignments
+       (bus_id,route_id,primary_driver_id,backup_driver_id,active_driver_id)
+       VALUES($1,$2,$3,$4,$3)
+       ON CONFLICT(bus_id,service_date)
+       DO UPDATE SET
+         route_id=EXCLUDED.route_id,
+         primary_driver_id=EXCLUDED.primary_driver_id,
+         backup_driver_id=EXCLUDED.backup_driver_id,
+         active_driver_id=EXCLUDED.active_driver_id
+       RETURNING *`,
+      [
+        busId,
+        routeId || null,
+        primaryDriverId,
+        backupDriverId || null
+      ]
+    );
+
+    res.json({ assignment: q.rows[0] });
+  } catch (error) {
+    console.error('Assignment error:', error);
+    res.status(500).json({ error: 'Unable to save assignment' });
+  }
+});
+
+// SOCKET.IO
+io.on('connection', socket => {
+  socket.emit('connected', { ok: true });
+});
+
+// START SERVER
+const port = process.env.PORT || 4000;
+
+server.listen(port, () => {
+  console.log(`CampusTrack API listening on ${port}`);
+});
