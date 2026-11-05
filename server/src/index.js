@@ -11,6 +11,7 @@ import { pool } from './db.js';
 import { auth, allow } from './auth.js';
 import adminBuses from './admin-buses.js';
 import adminDrivers from './admin-drivers.js';
+import driverOperations from './driver-operations.js';
 
 dotenv.config();
 
@@ -38,6 +39,7 @@ app.get('/api/health', (_, res) => {
 // ADMIN MANAGEMENT APIs
 app.use('/api/admin/buses', adminBuses);
 app.use('/api/admin/drivers', adminDrivers);
+app.use('/api', driverOperations);
 
 // LOGIN
 app.post('/api/auth/login', async (req, res) => {
