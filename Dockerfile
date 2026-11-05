@@ -4,6 +4,10 @@ WORKDIR /workspace/web
 COPY web/package*.json ./
 RUN npm ci
 COPY web/ ./
+ARG VITE_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
+ARG VITE_TILE_ATTRIBUTION=© OpenStreetMap contributors
+ENV VITE_TILE_URL=$VITE_TILE_URL
+ENV VITE_TILE_ATTRIBUTION=$VITE_TILE_ATTRIBUTION
 RUN npm run build
 
 FROM node:22-alpine AS runtime
