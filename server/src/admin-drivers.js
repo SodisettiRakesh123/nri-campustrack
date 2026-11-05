@@ -84,6 +84,14 @@ router.patch('/:id/verification', async (req, res) => {
     return res.status(400).json({ error: 'Provide isVerified and/or isAvailable as a boolean' });
   }
   try {
+    if (available === true) {
+      const activeDuty = await pool.query(
+        `SELECT id FROM assignments WHERE active_driver_id=$1
+         AND service_date=CURRENT_DATE AND status NOT IN ('COMPLETED','CANCELLED')`,
+        [req.params.id]
+      );
+      if (activeDuty.rowCount) return res.status(409).json({ error: 'Driver is still assigned to an active duty. End or reassign the duty first.' });
+    }
     const exists = await pool.query("SELECT id FROM users WHERE id=$1 AND role='DRIVER'", [req.params.id]);
     if (!exists.rowCount) return res.status(404).json({ error: 'Driver not found' });
     const q = await pool.query(
