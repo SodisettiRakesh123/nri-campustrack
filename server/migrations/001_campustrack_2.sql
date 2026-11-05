@@ -1,0 +1,38 @@
+-- NRI CampusTrack 2.0 additive migration. Safe to run after the original schema.sql.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS breakdown_reports (
+  id BIGSERIAL PRIMARY KEY,
+  assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+  bus_id INTEGER NOT NULL REFERENCES buses(id),
+  driver_id INTEGER NOT NULL REFERENCES users(id),
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','ACKNOWLEDGED','RESOLVED')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title VARCHAR(180) NOT NULL,
+  message TEXT NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+  ON notifications(user_id, created_at DESC);
+
+-- Enforce at most one active trip per bus, including concurrent requests.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_trip_per_bus
+  ON trips(bus_id) WHERE ended_at IS NULL;
+
+-- Prevent duplicate pending backup requests for the same assignment.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_pending_replacement_per_assignment
+  ON replacement_requests(assignment_id) WHERE status='PENDING';
+
+CREATE INDEX IF NOT EXISTS idx_student_bus_student ON student_bus(student_id);
+CREATE INDEX IF NOT EXISTS idx_assignments_active_driver_date
+  ON assignments(active_driver_id, service_date);
+
+COMMIT;
