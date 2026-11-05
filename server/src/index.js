@@ -245,6 +245,18 @@ async function createReplacement(assignment, absentDriverId) {
     [assignment.id, absentDriverId, backup]
   );
 
+  await pool.query(
+    `INSERT INTO notifications(user_id,title,message)
+     VALUES($1,'Backup driving request','You have been requested to cover a bus duty. Open CampusTrack to review.')`,
+    [backup]
+  );
+  await pool.query(
+    `INSERT INTO notifications(user_id,title,message)
+     SELECT sb.student_id,'Bus driver update','Your assigned bus has reported a driver absence. A replacement is being arranged.'
+     FROM student_bus sb WHERE sb.bus_id=$1`,
+    [assignment.bus_id]
+  );
+
   io.emit('replacement:created', {
     requestId: q.rows[0].id,
     busId: assignment.bus_id,
@@ -381,11 +393,27 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
       throw new Error('This request is assigned to another driver');
     }
 
+    const driver = await c.query(`SELECT id FROM users WHERE id=$1 AND role='DRIVER'`, [req.user.id]);
+    if (!driver.rowCount) throw new Error('Only a registered driver can accept this duty');
+
+    const assignment = await c.query(
+      `SELECT id,bus_id,active_driver_id FROM assignments WHERE id=$1 FOR UPDATE`,
+      [rr.assignment_id]
+    );
+    if (!assignment.rowCount || assignment.rows[0].active_driver_id !== rr.absent_driver_id) {
+      throw new Error('This assignment has already been changed');
+    }
+
     await c.query(
-      `UPDATE assignments
-       SET active_driver_id=$1,status='REASSIGNED'
-       WHERE id=$2`,
+      `UPDATE assignments SET active_driver_id=$1,status='REASSIGNED' WHERE id=$2`,
       [req.user.id, rr.assignment_id]
+    );
+
+    await c.query(
+      `INSERT INTO notifications(user_id,title,message)
+       SELECT sb.student_id,'Replacement driver confirmed','A verified backup driver has accepted your bus duty.'
+       FROM student_bus sb WHERE sb.bus_id=$1`,
+      [assignment.rows[0].bus_id]
     );
 
     await c.query(
