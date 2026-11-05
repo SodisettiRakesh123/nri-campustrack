@@ -411,6 +411,12 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
     if (!assignment.rowCount || assignment.rows[0].active_driver_id !== rr.absent_driver_id) {
       throw new Error('This assignment has already been changed');
     }
+    const otherDuty = await c.query(
+      `SELECT id FROM assignments WHERE active_driver_id=$1 AND service_date=CURRENT_DATE
+       AND id<>$2 AND status NOT IN ('COMPLETED','CANCELLED') FOR UPDATE`,
+      [req.user.id, rr.assignment_id]
+    );
+    if (otherDuty.rowCount) throw new Error('You already control another active bus duty today');
 
     await c.query(
       `UPDATE assignments SET active_driver_id=$1,status='REASSIGNED' WHERE id=$2`,
@@ -421,6 +427,7 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
       `UPDATE trips SET driver_id=$1 WHERE bus_id=$2 AND ended_at IS NULL`,
       [req.user.id, assignment.rows[0].bus_id]
     );
+    await c.query(`UPDATE driver_profiles SET is_available=FALSE WHERE user_id=$1`, [req.user.id]);
 
     await c.query(
       `INSERT INTO notifications(user_id,title,message)
