@@ -28,6 +28,18 @@ const io = new Server(server, {
   cors: { origin: webOrigin }
 });
 
+// Socket connections must authenticate just like REST requests.
+io.use((socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token) return next(new Error('Authentication required'));
+    socket.user = jwt.verify(token, process.env.JWT_SECRET);
+    next();
+  } catch {
+    next(new Error('Invalid or expired token'));
+  }
+});
+
 app.use(cors({ origin: webOrigin }));
 app.use(express.json({ limit: '32kb' }));
 
@@ -213,7 +225,8 @@ app.post('/api/driver/location', auth, allow('DRIVER'), async (req, res) => {
 
     const location = q.rows[0];
 
-    io.emit('bus:location', location);
+    io.to('bus:' + busId).emit('bus:location', location);
+    io.to('role:ADMIN').emit('bus:location', location);
 
     res.json({ ok: true, location });
   } catch (error) {
@@ -261,11 +274,14 @@ async function createReplacement(assignment, absentDriverId) {
     [assignment.bus_id]
   );
 
-  io.emit('replacement:created', {
+  const replacementEvent = {
     requestId: q.rows[0].id,
     busId: assignment.bus_id,
     backupDriverId: backup
-  });
+  };
+  io.to('user:' + backup).emit('replacement:created', replacementEvent);
+  io.to('bus:' + assignment.bus_id).emit('replacement:created', replacementEvent);
+  io.to('role:ADMIN').emit('replacement:created', replacementEvent);
 
   return q.rows[0];
 }
@@ -454,10 +470,10 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
 
     await c.query('COMMIT');
 
-    io.emit('assignment:changed', {
-      assignmentId: rr.assignment_id,
-      newDriverId: req.user.id
-    });
+    const assignmentEvent = { assignmentId: rr.assignment_id, newDriverId: req.user.id, busId: assignment.rows[0].bus_id };
+    io.to('bus:' + assignment.rows[0].bus_id).emit('assignment:changed', assignmentEvent);
+    io.to('user:' + req.user.id).emit('assignment:changed', assignmentEvent);
+    io.to('role:ADMIN').emit('assignment:changed', assignmentEvent);
 
     res.json({
       ok: true,
@@ -514,7 +530,21 @@ app.post('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
 });
 
 // SOCKET.IO
-io.on('connection', socket => {
+io.on('connection', async socket => {
+  const user = socket.user;
+  socket.join('user:' + user.id);
+  if (user.role === 'ADMIN') socket.join('role:ADMIN');
+  if (user.role === 'STUDENT') {
+    const assigned = await pool.query('SELECT bus_id FROM student_bus WHERE student_id=$1', [user.id]);
+    for (const row of assigned.rows) socket.join('bus:' + row.bus_id);
+  }
+  if (user.role === 'DRIVER') {
+    const assigned = await pool.query(
+      'SELECT bus_id FROM assignments WHERE active_driver_id=$1 AND service_date=CURRENT_DATE',
+      [user.id]
+    );
+    for (const row of assigned.rows) socket.join('bus:' + row.bus_id);
+  }
   socket.emit('connected', { ok: true });
 });
 
