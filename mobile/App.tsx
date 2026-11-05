@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StyleSheet, Text, T
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { beginBackgroundTracking, endBackgroundTracking } from './src/locationTask';
+import { io } from 'socket.io-client';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:4000';
 
@@ -24,6 +25,27 @@ export default function App() {
       if (saved) { setToken(saved); loadUser(saved); }
     });
   }, []);
+
+  useEffect(() => {
+    if (!token || !user) return;
+    const socket = io(API_URL, { auth: { token } });
+    const refresh = async () => {
+      try {
+        if (user.role === 'STUDENT') {
+          const response = await fetch(API_URL + '/api/student/overview', { headers: { Authorization: 'Bearer ' + token } });
+          if (response.ok) setStudentBuses((await response.json()).buses || []);
+        }
+        if (user.role === 'DRIVER') {
+          const response = await fetch(API_URL + '/api/driver/replacement-requests', { headers: { Authorization: 'Bearer ' + token } });
+          if (response.ok) setDriverRequests((await response.json()).requests || []);
+        }
+      } catch { /* Refresh on the next real-time event or manual sign-in. */ }
+    };
+    socket.on('bus:location', refresh);
+    socket.on('assignment:changed', refresh);
+    socket.on('replacement:created', refresh);
+    return () => { socket.disconnect(); };
+  }, [token, user]);
 
   async function loadUser(value: string) {
     try {
