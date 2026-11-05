@@ -26,6 +26,7 @@ type User = {
 
 type Student = { id:number; name:string; email:string; phone:string|null; bus_code:string|null };
 type CampusRoute = { id:number; name:string; description:string|null; stops:any[] };
+type Breakdown = { id:number; description:string; status:string; created_at:string; bus_code:string; driver_name:string; route_name:string|null };
 type Assignment = { id:number; bus_id:number; route_id:number|null; primary_driver_id:number; backup_driver_id:number|null; active_driver_id:number; bus_code:string; route_name:string|null; primary_driver_name:string; backup_driver_name:string|null; active_driver_name:string; status:string };
 
 type Driver = {
@@ -78,6 +79,7 @@ export default function App() {
   const [students, setStudents] = useState<Student[]>([]);
   const [routes, setRoutes] = useState<CampusRoute[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [breakdownReports, setBreakdownReports] = useState<Breakdown[]>([]);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [routeName, setRouteName] = useState('');
   const [routeDescription, setRouteDescription] = useState('');
@@ -151,12 +153,13 @@ export default function App() {
       setBuses(bd.buses || []);
 
       if (md.user.role === 'ADMIN') {
-        const [adminResponse, driverResponse, studentResponse, routeResponse, assignmentResponse] = await Promise.all([
+        const [adminResponse, driverResponse, studentResponse, routeResponse, assignmentResponse, breakdownResponse] = await Promise.all([
           api('/admin/buses', token),
           api('/admin/drivers', token),
           api('/admin/students', token),
           api('/admin/routes', token),
-          api('/admin/assignments', token)
+          api('/admin/assignments', token),
+          api('/admin/breakdown-reports', token)
         ]);
 
         if (adminResponse.ok) {
@@ -167,6 +170,7 @@ export default function App() {
         if (studentResponse.ok) setStudents((await studentResponse.json()).students || []);
         if (routeResponse.ok) setRoutes((await routeResponse.json()).routes || []);
         if (assignmentResponse.ok) setAssignments((await assignmentResponse.json()).assignments || []);
+        if (breakdownResponse.ok) setBreakdownReports((await breakdownResponse.json()).reports || []);
 
         if (driverResponse.ok) {
           const driverData = await driverResponse.json();
@@ -258,6 +262,18 @@ export default function App() {
       const d = await r.json();
       if (!r.ok) throw Error(d.error || 'Unable to assign bus');
       setMessage('Bus and driver assignment saved');
+      await load();
+    } catch (e) { setMessage((e as Error).message); }
+  }
+
+  async function updateBreakdown(reportId: number, status: string) {
+    try {
+      const r = await api('/admin/breakdown-reports/' + reportId, token, {
+        method: 'PATCH', body: JSON.stringify({ status })
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Unable to update report');
+      setMessage('Breakdown report updated');
       await load();
     } catch (e) { setMessage((e as Error).message); }
   }
@@ -1087,6 +1103,20 @@ export default function App() {
             <thead><tr><th style={{textAlign:'left',padding:10}}>Bus</th><th style={{textAlign:'left',padding:10}}>Route</th><th style={{textAlign:'left',padding:10}}>Primary</th><th style={{textAlign:'left',padding:10}}>Backup</th><th style={{textAlign:'left',padding:10}}>Active driver</th><th style={{textAlign:'left',padding:10}}>Status</th></tr></thead>
             <tbody>{assignments.map(a=><tr key={a.id}><td style={{padding:10}}>{a.bus_code}</td><td style={{padding:10}}>{a.route_name||'—'}</td><td style={{padding:10}}>{a.primary_driver_name}</td><td style={{padding:10}}>{a.backup_driver_name||'—'}</td><td style={{padding:10}}>{a.active_driver_name}</td><td style={{padding:10}}>{a.status}</td></tr>)}
             {!assignments.length&&<tr><td colSpan={6} style={{padding:16}}>No assignments for today.</td></tr>}</tbody>
+          </table></div>
+        </section>
+      )}
+
+      {user.role === 'ADMIN' && (
+        <section style={{marginTop:30,padding:24,background:'white',borderRadius:14,boxShadow:'0 2px 12px rgba(0,0,0,0.06)'}}>
+          <h2>🛠️ Breakdown Reports</h2>
+          <p>Review vehicle issues reported by drivers.</p>
+          <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}>
+            <thead><tr><th style={{textAlign:'left',padding:10}}>Bus</th><th style={{textAlign:'left',padding:10}}>Driver</th><th style={{textAlign:'left',padding:10}}>Issue</th><th style={{textAlign:'left',padding:10}}>Status</th><th style={{textAlign:'left',padding:10}}>Action</th></tr></thead>
+            <tbody>{breakdownReports.map(report=><tr key={report.id}>
+              <td style={{padding:10}}>{report.bus_code}</td><td style={{padding:10}}>{report.driver_name}</td><td style={{padding:10}}>{report.description}</td><td style={{padding:10}}>{report.status}</td>
+              <td style={{padding:10}}>{report.status==='OPEN'?<button onClick={()=>updateBreakdown(report.id,'ACKNOWLEDGED')}>Acknowledge</button>:report.status==='ACKNOWLEDGED'?<button onClick={()=>updateBreakdown(report.id,'RESOLVED')}>Resolve</button>:'—'}</td>
+            </tr>)}{!breakdownReports.length&&<tr><td colSpan={5} style={{padding:16}}>No breakdown reports.</td></tr>}</tbody>
           </table></div>
         </section>
       )}
