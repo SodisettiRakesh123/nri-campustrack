@@ -26,6 +26,7 @@ Starter implementation for a college bus tracking PWA (designed for up to 100 bu
    cd server
    npm install
    npm run db:init
+   npm run db:migrate
    npm run db:seed
    npm run dev
    ```
@@ -86,13 +87,13 @@ The demo map uses sample coordinates near the college region. Set real route sto
 
 ### Apply the additive database migration
 
-After deploying the existing base schema, apply the new migration once:
+The local setup applies the migration with `npm run db:migrate` after `npm run db:init` and before `npm run db:seed`. To apply it manually in an existing deployment, run:
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/migrations/001_campustrack_2.sql
 ```
 
-This adds in-app notifications, breakdown reports, driver verification/availability, and database safeguards for active trips and replacement requests. Existing drivers are intentionally unverified until an administrator verifies them in Driver Management. Only verified and available drivers can accept backup duty.
+This adds in-app notifications, breakdown reports, driver verification/availability, and database safeguards for active trips and replacement requests. The seed command creates driver profile rows for the demo drivers. Existing drivers are intentionally unverified until an administrator verifies them in Driver Management. Only verified and available drivers can accept backup duty.
 
 ### Android client
 
