@@ -29,6 +29,8 @@ type Driver = {
   name: string;
   email: string;
   phone: string | null;
+  is_verified?: boolean;
+  is_available?: boolean;
 };
 
 const icon = L.divIcon({
@@ -367,6 +369,18 @@ export default function App() {
       top: document.body.scrollHeight,
       behavior: 'smooth'
     });
+  }
+
+  async function verifyDriver(driver: Driver) {
+    try {
+      const r = await api(`/admin/drivers/${driver.id}/verification`, token, {
+        method: 'PATCH', body: JSON.stringify({ isVerified: !driver.is_verified })
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Unable to update verification');
+      setMessage(driver.is_verified ? 'Driver verification revoked' : 'Driver verified and authorized for replacement duty');
+      await load();
+    } catch (e) { setMessage((e as Error).message); }
   }
 
   async function deleteDriver(driver: Driver) {
@@ -869,6 +883,7 @@ export default function App() {
                   <th style={{ textAlign: 'left', padding: 10 }}>Name</th>
                   <th style={{ textAlign: 'left', padding: 10 }}>Email</th>
                   <th style={{ textAlign: 'left', padding: 10 }}>Phone</th>
+                  <th style={{ textAlign: 'left', padding: 10 }}>Verification</th>
                   <th style={{ textAlign: 'left', padding: 10 }}>Actions</th>
                 </tr>
               </thead>
@@ -879,6 +894,13 @@ export default function App() {
                     <td style={{ padding: 10 }}>{driver.name}</td>
                     <td style={{ padding: 10 }}>{driver.email}</td>
                     <td style={{ padding: 10 }}>{driver.phone || '—'}</td>
+                    <td style={{ padding: 10 }}>
+                      <span>{driver.is_verified ? 'Verified' : 'Not verified'}</span>
+                      {' '}
+                      <button className="secondary" onClick={() => verifyDriver(driver)}>
+                        {driver.is_verified ? 'Revoke' : 'Verify'}
+                      </button>
+                    </td>
                     <td style={{ padding: 10 }}>
                       <button onClick={() => editDriver(driver)}>
                         Edit
@@ -896,7 +918,7 @@ export default function App() {
 
                 {filteredDrivers.length === 0 && (
                   <tr>
-                    <td colSpan={4} style={{ padding: 16 }}>
+                    <td colSpan={5} style={{ padding: 16 }}>
                       No drivers found.
                     </td>
                   </tr>
