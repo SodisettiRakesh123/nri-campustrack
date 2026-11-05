@@ -17,6 +17,7 @@ export default function App() {
   const [status, setStatus] = useState('Sign in to CampusTrack');
   const [tracking, setTracking] = useState(false);
   const [studentBuses, setStudentBuses] = useState<any[]>([]);
+  const [driverRequests, setDriverRequests] = useState<any[]>([]);
 
   useEffect(() => {
     SecureStore.getItemAsync('campustrack_token').then(saved => {
@@ -31,6 +32,7 @@ export default function App() {
       const data = await response.json();
       setUser(data.user);
       setToken(value);
+      if (data.user.role === 'DRIVER') { const requests = await fetch(API_URL + '/api/driver/replacement-requests', { headers: { Authorization: 'Bearer ' + value } }); if (requests.ok) setDriverRequests((await requests.json()).requests || []); }
       if (data.user.role === 'STUDENT') { const overview = await fetch(API_URL + '/api/student/overview', { headers: { Authorization: 'Bearer ' + value } }); if (overview.ok) setStudentBuses((await overview.json()).buses || []); }
       setStatus('Connected to NRI CampusTrack');
     } catch { await signOut(); }
@@ -47,6 +49,7 @@ export default function App() {
       if (!response.ok) throw new Error(data.error || 'Sign in failed');
       await SecureStore.setItemAsync('campustrack_token', data.token);
       setToken(data.token); setUser(data.user); setStatus('Welcome, ' + data.user.name);
+      if (data.user.role === 'DRIVER') { const requests = await fetch(API_URL + '/api/driver/replacement-requests', { headers: { Authorization: 'Bearer ' + data.token } }); if (requests.ok) setDriverRequests((await requests.json()).requests || []); }
       if (data.user.role === 'STUDENT') { const overview = await fetch(API_URL + '/api/student/overview', { headers: { Authorization: 'Bearer ' + data.token } }); if (overview.ok) setStudentBuses((await overview.json()).buses || []); }
     } catch (error) { Alert.alert('Sign in failed', (error as Error).message); }
     finally { setBusy(false); }
@@ -74,6 +77,11 @@ export default function App() {
       await beginBackgroundTracking();
       setTracking(true); setStatus('Live GPS sharing is active');
     } catch (error) { Alert.alert('GPS setup', (error as Error).message); }
+  }
+
+  async function acceptReplacement(id: number) {
+    try { await request('/api/driver/replacement-requests/' + id + '/accept'); setDriverRequests(items => items.filter(item => item.id !== id)); setStatus('Replacement duty accepted. Your trip assignment has been updated.'); }
+    catch (error) { Alert.alert('Replacement duty', (error as Error).message); }
   }
 
   async function startTrip() { try { await request('/api/driver/trip/start'); setStatus('Trip started. Bus GPS is active.'); } catch (error) { Alert.alert('Start trip', (error as Error).message); } }
@@ -111,6 +119,9 @@ export default function App() {
             <TouchableOpacity style={styles.secondary} onPress={startTrip}><Text style={styles.secondaryText}>Start trip</Text></TouchableOpacity>
             <TouchableOpacity style={styles.secondary} onPress={endTrip}><Text style={styles.secondaryText}>End trip & stop GPS</Text></TouchableOpacity>
             <TouchableOpacity style={styles.secondary} onPress={reportAbsence}><Text style={styles.secondaryText}>Report absence / request backup</Text></TouchableOpacity>
+            <Text style={styles.heading}>Backup duty requests</Text>
+            {driverRequests.map(item => <View key={item.id} style={styles.status}><Text style={styles.statusText}>Bus {item.bus_code} · {item.route_name || 'Route'}</Text><TouchableOpacity style={styles.primary} onPress={() => acceptReplacement(item.id)}><Text style={styles.primaryText}>Accept replacement duty</Text></TouchableOpacity></View>)}
+            {!driverRequests.length ? <Text style={styles.note}>No pending backup requests.</Text> : null}
             <Text style={styles.note}>GPS is shared only after duty check-in and location permission. A persistent Android notification indicates active tracking.</Text>
           </> : user.role === 'STUDENT' ? <View><Text style={styles.heading}>Your assigned bus</Text>{studentBuses.map(bus => <View key={bus.id} style={styles.status}><Text style={styles.heading}>{bus.code}</Text><Text style={styles.note}>Route: {bus.route_name || 'Not assigned'}</Text><Text style={styles.note}>Driver: {bus.driver_name || 'Not assigned'}</Text><Text style={styles.note}>Status: {bus.status}</Text><Text style={styles.note}>{bus.latitude != null ? 'Location: ' + Number(bus.latitude).toFixed(5) + ', ' + Number(bus.longitude).toFixed(5) : 'Bus location not available yet'}</Text><Text style={styles.note}>{bus.location_updated_at ? 'Updated: ' + new Date(bus.location_updated_at).toLocaleTimeString() : ''}</Text></View>)}{!studentBuses.length ? <Text style={styles.note}>No bus assignment is linked to your student account yet. Please contact the transport office.</Text> : null}</View> : <Text style={styles.note}>Use the CampusTrack web dashboard for fleet administration.</Text>}
           <TouchableOpacity style={styles.logout} onPress={signOut}><Text style={styles.secondaryText}>Sign out</Text></TouchableOpacity>
