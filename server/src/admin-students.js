@@ -52,7 +52,7 @@ router.post('/import-csv', async (req, res) => {
   try { rows = parseCsv(csv); }
   catch (error) { return res.status(400).json({ error: error.message }); }
 
-  const headers = rows.shift()?.map(value => value.trim().toLowerCase()) || [];
+  const headers = rows.shift()?.map(value => value.replace(/^\\uFEFF/, '').trim().toLowerCase()) || [];
   const required = ['name','email','password'];
   const missing = required.filter(name => !headers.includes(name));
   if (missing.length) return res.status(400).json({ error: 'CSV must include columns: name,email,password. Missing: ' + missing.join(', ') });
