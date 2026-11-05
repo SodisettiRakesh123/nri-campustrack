@@ -104,6 +104,10 @@ See [mobile/README.md](mobile/README.md). Set `EXPO_PUBLIC_API_URL` to the API h
 Configure the production PostgreSQL database, HTTPS API origin, push-notification provider credentials, Google Maps key, Android signing/EAS credentials, backups, privacy policy and Play Console listing. Run database migrations and integration tests in staging before using live student or driver accounts. Never commit secrets.
 
 
+## Administration features
+
+The admin dashboard includes CSV student import (up to 1,000 rows per upload), student-to-bus assignment, route and stop creation, daily bus/driver assignment, driver verification and availability controls, and breakdown report review. CSV columns are `name,email,password`; optional columns are `phone,busCode`. Excel workbooks should be exported to CSV before import. Route stops are entered as a JSON array with `name`, `latitude`, and `longitude`.
+
 ## Production deployment (Railway)
 
 The repository includes a single-container production Dockerfile and `railway.toml`. The container serves the web dashboard and API from one origin, including authenticated Socket.IO. No production credentials are stored in Git.
