@@ -12,10 +12,12 @@ router.use(auth, allow('ADMIN'));
 router.get('/', async (req, res) => {
   try {
     const q = await pool.query(
-      `SELECT id, name, email, phone, created_at
-       FROM users
-       WHERE role = 'DRIVER'
-       ORDER BY name`
+      `SELECT u.id, u.name, u.email, u.phone, u.created_at,
+              COALESCE(dp.is_verified,FALSE) AS is_verified,
+              COALESCE(dp.is_available,TRUE) AS is_available
+       FROM users u LEFT JOIN driver_profiles dp ON dp.user_id=u.id
+       WHERE u.role = 'DRIVER'
+       ORDER BY u.name`
     );
 
     res.json({ drivers: q.rows });
@@ -56,6 +58,8 @@ router.post('/', async (req, res) => {
       ]
     );
 
+    await pool.query('INSERT INTO driver_profiles(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING', [q.rows[0].id]);
+
     res.status(201).json({
       message: 'Driver added successfully',
       driver: q.rows[0]
@@ -69,6 +73,34 @@ router.post('/', async (req, res) => {
 
     console.error(error);
     res.status(500).json({ error: 'Unable to add driver' });
+  }
+});
+
+// Verify or suspend a driver's authorization for replacement duty
+router.patch('/:id/verification', async (req, res) => {
+  const verified = req.body.isVerified;
+  const available = req.body.isAvailable;
+  if (typeof verified !== 'boolean' && typeof available !== 'boolean') {
+    return res.status(400).json({ error: 'Provide isVerified and/or isAvailable as a boolean' });
+  }
+  try {
+    const exists = await pool.query("SELECT id FROM users WHERE id=$1 AND role='DRIVER'", [req.params.id]);
+    if (!exists.rowCount) return res.status(404).json({ error: 'Driver not found' });
+    const q = await pool.query(
+      `INSERT INTO driver_profiles(user_id,is_verified,is_available,verified_by,verified_at)
+       VALUES($1,COALESCE($2,FALSE),COALESCE($3,TRUE),CASE WHEN $2 THEN $4 ELSE NULL END,CASE WHEN $2 THEN now() ELSE NULL END)
+       ON CONFLICT(user_id) DO UPDATE SET
+         is_verified=COALESCE($2,driver_profiles.is_verified),
+         is_available=COALESCE($3,driver_profiles.is_available),
+         verified_by=CASE WHEN $2 THEN $4 ELSE driver_profiles.verified_by END,
+         verified_at=CASE WHEN $2 THEN now() ELSE driver_profiles.verified_at END
+       RETURNING user_id,is_verified,is_available,verified_at`,
+      [req.params.id, typeof verified === 'boolean' ? verified : null, typeof available === 'boolean' ? available : null, req.user.id]
+    );
+    res.json({ ok: true, profile: q.rows[0] });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Unable to update driver verification' });
   }
 });
 
