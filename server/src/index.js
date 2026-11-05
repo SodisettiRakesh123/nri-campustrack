@@ -463,6 +463,7 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
     if (!assignment.rowCount || assignment.rows[0].active_driver_id !== rr.absent_driver_id) {
       throw new Error('This assignment has already been changed');
     }
+    await c.query('SELECT pg_advisory_xact_lock($1::bigint)', [req.user.id]);
     const otherDuty = await c.query(
       `SELECT id FROM assignments WHERE active_driver_id=$1 AND service_date=CURRENT_DATE
        AND id<>$2 AND status NOT IN ('COMPLETED','CANCELLED') FOR UPDATE`,
