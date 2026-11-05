@@ -33,6 +33,9 @@ type Driver = {
   is_available?: boolean;
 };
 
+const tileUrl = import.meta.env.VITE_TILE_URL || 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const tileAttribution = import.meta.env.VITE_TILE_ATTRIBUTION || '© OpenStreetMap contributors';
+
 const icon = L.divIcon({
   className: 'bus-pin',
   html: '🚌',
@@ -537,8 +540,8 @@ export default function App() {
             className="map"
           >
             <TileLayer
-              attribution="© OpenStreetMap contributors"
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              attribution={tileAttribution}
+              url={tileUrl}
             />
 
             {visible.map(b => (
