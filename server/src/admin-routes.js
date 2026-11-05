@@ -7,6 +7,7 @@ router.use(auth, allow('ADMIN'));
 
 function validateStops(stops) {
   if (!Array.isArray(stops)) throw new Error('stops must be an array');
+  if (stops.length === 0) throw new Error('Add at least one stop to the route');
   return stops.map((stop, index) => {
     const latitude = Number(stop.latitude), longitude = Number(stop.longitude);
     if (!String(stop.name || '').trim() || !Number.isFinite(latitude) ||
