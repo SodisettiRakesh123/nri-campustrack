@@ -4,6 +4,8 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { beginBackgroundTracking, endBackgroundTracking } from './src/locationTask';
 import { io } from 'socket.io-client';
+import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:4000';
 
@@ -25,6 +27,36 @@ export default function App() {
       if (saved) { setToken(saved); loadUser(saved); }
     });
   }, []);
+
+  useEffect(() => {
+    if (!token || !user) return;
+    let active = true;
+    (async () => {
+      const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+      if (!projectId) {
+        console.warn('Set EXPO_PUBLIC_EAS_PROJECT_ID in the EAS build environment to enable push notifications.');
+        return;
+      }
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', {
+          name: 'CampusTrack alerts',
+          importance: Notifications.AndroidImportance.HIGH
+        });
+      }
+      let permission = await Notifications.getPermissionsAsync();
+      if (permission.status !== 'granted') permission = await Notifications.requestPermissionsAsync();
+      if (permission.status !== 'granted') return;
+      const expoToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+      if (!active) return;
+      const response = await fetch(API_URL + '/api/notifications/register-token', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: expoToken, platform: Platform.OS })
+      });
+      if (!response.ok) throw new Error('Push token registration failed');
+    })().catch(error => console.warn('Push notification setup:', error));
+    return () => { active = false; };
+  }, [token, user]);
 
   useEffect(() => {
     if (!token || !user) return;
