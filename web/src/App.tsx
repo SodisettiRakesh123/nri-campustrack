@@ -386,6 +386,18 @@ export default function App() {
     } catch (e) { setMessage((e as Error).message); }
   }
 
+  async function toggleDriverAvailability(driver: Driver) {
+    try {
+      const r = await api(`/admin/drivers/${driver.id}/verification`, token, {
+        method: 'PATCH', body: JSON.stringify({ isAvailable: !driver.is_available })
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Unable to update availability');
+      setMessage(driver.is_available ? 'Driver marked unavailable' : 'Driver marked available');
+      await load();
+    } catch (e) { setMessage((e as Error).message); }
+  }
+
   async function deleteDriver(driver: Driver) {
     if (!window.confirm(`Delete driver ${driver.name}?`)) return;
 
@@ -881,6 +893,7 @@ export default function App() {
                   <th style={{ textAlign: 'left', padding: 10 }}>Email</th>
                   <th style={{ textAlign: 'left', padding: 10 }}>Phone</th>
                   <th style={{ textAlign: 'left', padding: 10 }}>Verification</th>
+                  <th style={{ textAlign: 'left', padding: 10 }}>Availability</th>
                   <th style={{ textAlign: 'left', padding: 10 }}>Actions</th>
                 </tr>
               </thead>
@@ -896,6 +909,13 @@ export default function App() {
                       {' '}
                       <button className="secondary" onClick={() => verifyDriver(driver)}>
                         {driver.is_verified ? 'Revoke' : 'Verify'}
+                      </button>
+                    </td>
+                    <td style={{ padding: 10 }}>
+                      <span>{driver.is_available ? 'Available' : 'Unavailable'}</span>
+                      {' '}
+                      <button className="secondary" onClick={() => toggleDriverAvailability(driver)}>
+                        {driver.is_available ? 'Set unavailable' : 'Set available'}
                       </button>
                     </td>
                     <td style={{ padding: 10 }}>
