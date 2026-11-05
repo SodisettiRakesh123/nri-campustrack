@@ -1,0 +1,117 @@
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import { StatusBar } from 'expo-status-bar';
+import { beginBackgroundTracking, endBackgroundTracking } from './src/locationTask';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:4000';
+
+type User = { id: number; name: string; email: string; role: 'ADMIN'|'DRIVER'|'STUDENT' };
+
+export default function App() {
+  const [token, setToken] = useState('');
+  const [user, setUser] = useState<User|null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('Sign in to CampusTrack');
+  const [tracking, setTracking] = useState(false);
+
+  useEffect(() => {
+    SecureStore.getItemAsync('campustrack_token').then(saved => {
+      if (saved) { setToken(saved); loadUser(saved); }
+    });
+  }, []);
+
+  async function loadUser(value: string) {
+    try {
+      const response = await fetch(API_URL + '/api/me', { headers: { Authorization: 'Bearer ' + value } });
+      if (!response.ok) throw new Error('Session expired');
+      const data = await response.json();
+      setUser(data.user);
+      setToken(value);
+      setStatus('Connected to NRI CampusTrack');
+    } catch { await signOut(); }
+  }
+
+  async function signIn() {
+    setBusy(true);
+    try {
+      const response = await fetch(API_URL + '/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Sign in failed');
+      await SecureStore.setItemAsync('campustrack_token', data.token);
+      setToken(data.token); setUser(data.user); setStatus('Welcome, ' + data.user.name);
+    } catch (error) { Alert.alert('Sign in failed', (error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function request(path: string, body?: unknown) {
+    const response = await fetch(API_URL + path, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : '{}'
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  }
+
+  async function checkIn() {
+    try { await request('/api/driver/check-in'); setStatus('Duty check-in confirmed'); }
+    catch (error) { Alert.alert('Check-in', (error as Error).message); }
+  }
+
+  async function startTracking() {
+    try {
+      await checkIn();
+      await beginBackgroundTracking();
+      setTracking(true); setStatus('Live GPS sharing is active');
+    } catch (error) { Alert.alert('GPS setup', (error as Error).message); }
+  }
+
+  async function reportAbsence() {
+    try { await request('/api/driver/report-absence'); setStatus('Absence reported to transport admin'); }
+    catch (error) { Alert.alert('Report absence', (error as Error).message); }
+  }
+
+  async function signOut() {
+    await endBackgroundTracking().catch(() => undefined);
+    await SecureStore.deleteItemAsync('campustrack_token');
+    setToken(''); setUser(null); setTracking(false); setStatus('Signed out');
+  }
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar style="dark" />
+      <ScrollView contentContainerStyle={styles.page}>
+        <View style={styles.brand}><Text style={styles.bus}>🚌</Text><Text style={styles.eyebrow}>NRI INSTITUTE OF TECHNOLOGY</Text><Text style={styles.title}>CampusTrack</Text><Text style={styles.subtitle}>College transport, connected.</Text></View>
+        {!user ? <View style={styles.card}>
+          <Text style={styles.heading}>Welcome back</Text>
+          <Text style={styles.label}>College email</Text>
+          <TextInput style={styles.input} autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="name@nri.edu.in" />
+          <Text style={styles.label}>Password</Text>
+          <TextInput style={styles.input} secureTextEntry value={password} onChangeText={setPassword} placeholder="Your password" />
+          <TouchableOpacity style={styles.primary} onPress={signIn} disabled={busy}><Text style={styles.primaryText}>{busy ? 'Signing in…' : 'Sign in'}</Text></TouchableOpacity>
+        </View> : <View style={styles.card}>
+          <Text style={styles.eyebrow}>SIGNED IN AS {user.role}</Text><Text style={styles.heading}>Hello, {user.name}</Text><Text style={styles.subtitle}>{user.email}</Text>
+          {user.role === 'DRIVER' ? <>
+            <View style={styles.status}><View style={[styles.dot,{backgroundColor:tracking?'#16a36b':'#9aa8b7'}]}/><Text style={styles.statusText}>{status}</Text></View>
+            <TouchableOpacity style={styles.primary} onPress={startTracking}><Text style={styles.primaryText}>{tracking?'GPS sharing active':'Check in & start GPS'}</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.secondary} onPress={reportAbsence}><Text style={styles.secondaryText}>Report absence / request backup</Text></TouchableOpacity>
+            <Text style={styles.note}>GPS is shared only after duty check-in and location permission. A persistent Android notification indicates active tracking.</Text>
+          </> : <Text style={styles.note}>{user.role === 'STUDENT' ? 'Your assigned bus and live location will appear here once the student tracking screen is connected.' : 'Use the CampusTrack web dashboard for fleet administration.'}</Text>}
+          <TouchableOpacity style={styles.logout} onPress={signOut}><Text style={styles.secondaryText}>Sign out</Text></TouchableOpacity>
+        </View>}
+        <Text style={styles.footer}>{status}</Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe:{flex:1,backgroundColor:'#f2f6fb'},page:{flexGrow:1,justifyContent:'center',padding:22},brand:{alignItems:'center',marginBottom:28},bus:{fontSize:42},eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1.8,color:'#3477ad',marginTop:8},title:{fontSize:34,fontWeight:'800',color:'#102a43',marginTop:4},subtitle:{fontSize:13,color:'#738397',marginTop:5},card:{backgroundColor:'#fff',borderRadius:20,padding:22,borderWidth:1,borderColor:'#e1e9f1'},heading:{fontSize:21,fontWeight:'800',color:'#132d46',marginBottom:18},label:{fontSize:12,fontWeight:'700',color:'#43566b',marginBottom:6},input:{borderWidth:1,borderColor:'#dbe4ed',borderRadius:10,padding:13,marginBottom:15,color:'#172b4d'},primary:{backgroundColor:'#1769aa',borderRadius:10,padding:15,alignItems:'center',marginTop:5},primaryText:{color:'#fff',fontWeight:'800'},secondary:{backgroundColor:'#eaf2f9',borderRadius:10,padding:14,alignItems:'center',marginTop:10},secondaryText:{color:'#245274',fontWeight:'700'},status:{flexDirection:'row',alignItems:'center',gap:8,marginBottom:14},dot:{width:9,height:9,borderRadius:9},statusText:{fontSize:13,color:'#40566d'},note:{fontSize:12,color:'#748498',lineHeight:18,marginTop:16},logout:{alignItems:'center',padding:12,marginTop:15},footer:{textAlign:'center',fontSize:11,color:'#8593a3',marginTop:20}
+});
