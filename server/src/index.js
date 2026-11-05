@@ -542,6 +542,37 @@ app.post('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
       });
     }
 
+    if (backupDriverId && Number(backupDriverId) === Number(primaryDriverId)) {
+      return res.status(400).json({ error: 'Primary and backup drivers must be different people' });
+    }
+    const driverIds = [primaryDriverId, backupDriverId].filter(Boolean).map(Number);
+    const eligible = await pool.query(
+      `SELECT u.id FROM users u
+       JOIN driver_profiles dp ON dp.user_id=u.id
+       WHERE u.id=ANY($1::int[]) AND u.role='DRIVER'
+         AND dp.is_verified=TRUE AND dp.is_available=TRUE`,
+      [driverIds]
+    );
+    if (eligible.rowCount !== driverIds.length) {
+      return res.status(409).json({ error: 'Every assigned driver must be verified and available in Driver Management' });
+    }
+    const occupied = await pool.query(
+      `SELECT id FROM assignments
+       WHERE active_driver_id=ANY($1::int[]) AND service_date=CURRENT_DATE
+         AND bus_id<>$2 AND status NOT IN ('COMPLETED','CANCELLED')`,
+      [driverIds, busId]
+    );
+    if (occupied.rowCount) {
+      return res.status(409).json({ error: 'A selected driver already controls another active bus duty today' });
+    }
+    const openTrip = await pool.query(
+      'SELECT id FROM trips WHERE bus_id=$1 AND ended_at IS NULL',
+      [busId]
+    );
+    if (openTrip.rowCount) {
+      return res.status(409).json({ error: 'Cannot change a bus assignment while its trip is active' });
+    }
+
     const q = await pool.query(
       `INSERT INTO assignments
        (bus_id,route_id,primary_driver_id,backup_driver_id,active_driver_id)
