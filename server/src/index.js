@@ -225,9 +225,10 @@ app.post('/api/driver/location', auth, allow('DRIVER'), async (req, res) => {
 // CREATE REPLACEMENT REQUEST
 async function createReplacement(assignment, absentDriverId) {
   const a = await pool.query(
-    `SELECT backup_driver_id
-     FROM assignments
-     WHERE id=$1`,
+    `SELECT a.backup_driver_id, dp.is_verified, dp.is_available
+     FROM assignments a
+     LEFT JOIN driver_profiles dp ON dp.user_id=a.backup_driver_id
+     WHERE a.id=$1`,
     [assignment.id]
   );
 
@@ -235,6 +236,9 @@ async function createReplacement(assignment, absentDriverId) {
 
   if (!backup) {
     throw new Error('No backup driver configured');
+  }
+  if (!a.rows[0].is_verified || !a.rows[0].is_available) {
+    throw new Error('Configured backup driver must be verified and available by an administrator');
   }
 
   const q = await pool.query(
@@ -393,7 +397,11 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
       throw new Error('This request is assigned to another driver');
     }
 
-    const driver = await c.query(`SELECT id FROM users WHERE id=$1 AND role='DRIVER'`, [req.user.id]);
+    const driver = await c.query(
+      `SELECT u.id FROM users u JOIN driver_profiles dp ON dp.user_id=u.id
+       WHERE u.id=$1 AND u.role='DRIVER' AND dp.is_verified=TRUE AND dp.is_available=TRUE`,
+      [req.user.id]
+    );
     if (!driver.rowCount) throw new Error('Only a registered driver can accept this duty');
 
     const assignment = await c.query(
@@ -407,6 +415,11 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
     await c.query(
       `UPDATE assignments SET active_driver_id=$1,status='REASSIGNED' WHERE id=$2`,
       [req.user.id, rr.assignment_id]
+    );
+
+    await c.query(
+      `UPDATE trips SET driver_id=$1 WHERE bus_id=$2 AND ended_at IS NULL`,
+      [req.user.id, assignment.rows[0].bus_id]
     );
 
     await c.query(
