@@ -125,7 +125,7 @@ router.post('/driver/breakdown', auth, allow('DRIVER'), async (req, res) => {
 router.post('/notifications/register-token', auth, async (req, res) => {
   const token = String(req.body.token || '').trim();
   const platform = String(req.body.platform || '').toLowerCase();
-  if (!/^(Expo|Exponent)PushToken\\[[^\\]]+\\]$/.test(token) || !['android','ios'].includes(platform)) {
+  if (!/^(Expo|Exponent)PushToken\[[^\]]+\]$/.test(token) || !['android','ios'].includes(platform)) {
     return res.status(400).json({ error: 'A valid Expo push token and android/ios platform are required' });
   }
   try {
