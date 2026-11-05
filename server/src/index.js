@@ -13,6 +13,7 @@ import { auth, allow } from './auth.js';
 import adminBuses from './admin-buses.js';
 import adminDrivers from './admin-drivers.js';
 import adminStudents from './admin-students.js';
+import adminRoutes from './admin-routes.js';
 import driverOperations from './driver-operations.js';
 
 dotenv.config();
@@ -54,6 +55,7 @@ app.get('/api/health', (_, res) => {
 app.use('/api/admin/buses', adminBuses);
 app.use('/api/admin/drivers', adminDrivers);
 app.use('/api/admin/students', adminStudents);
+app.use('/api/admin/routes', adminRoutes);
 app.use('/api', driverOperations);
 
 // LOGIN
@@ -531,6 +533,29 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
 });
 
 // ADMIN CREATE OR UPDATE ASSIGNMENT
+app.get('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
+  try {
+    const q = await pool.query(
+      `SELECT a.id,a.bus_id,a.route_id,a.primary_driver_id,a.backup_driver_id,
+        a.active_driver_id,a.service_date,a.status,b.code AS bus_code,
+        r.name AS route_name,p.name AS primary_driver_name,
+        d.name AS backup_driver_name,x.name AS active_driver_name
+       FROM assignments a
+       JOIN buses b ON b.id=a.bus_id
+       LEFT JOIN routes r ON r.id=a.route_id
+       LEFT JOIN users p ON p.id=a.primary_driver_id
+       LEFT JOIN users d ON d.id=a.backup_driver_id
+       LEFT JOIN users x ON x.id=a.active_driver_id
+       WHERE a.service_date=CURRENT_DATE
+       ORDER BY b.code`
+    );
+    res.json({ assignments: q.rows });
+  } catch (error) {
+    console.error('Assignment list error:', error);
+    res.status(500).json({ error: 'Unable to load bus assignments' });
+  }
+});
+
 app.post('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
   try {
     const {
