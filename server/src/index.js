@@ -604,6 +604,7 @@ app.post('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
       return res.status(409).json({ error: 'Cannot change a bus assignment while its trip is active' });
     }
 
+    const previous = await pool.query('SELECT active_driver_id FROM assignments WHERE bus_id=$1 AND service_date=CURRENT_DATE', [busId]);
     const q = await pool.query(
       `INSERT INTO assignments
        (bus_id,route_id,primary_driver_id,backup_driver_id,active_driver_id)
@@ -623,6 +624,14 @@ app.post('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
       ]
     );
 
+    if (previous.rows[0]?.active_driver_id && previous.rows[0].active_driver_id !== q.rows[0].active_driver_id) {
+      io.in('user:' + previous.rows[0].active_driver_id).socketsLeave('bus:' + busId);
+    }
+    io.in('user:' + q.rows[0].active_driver_id).socketsJoin('bus:' + busId);
+    const assignmentEvent = { assignmentId: q.rows[0].id, busId, newDriverId: q.rows[0].active_driver_id };
+    io.to('bus:' + busId).emit('assignment:changed', assignmentEvent);
+    io.to('user:' + q.rows[0].active_driver_id).emit('assignment:changed', assignmentEvent);
+    io.to('role:ADMIN').emit('assignment:changed', assignmentEvent);
     res.json({ assignment: q.rows[0] });
   } catch (error) {
     console.error('Assignment error:', error);
