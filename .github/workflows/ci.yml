@@ -1,0 +1,87 @@
+name: CampusTrack CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web-build:
+    name: Build web dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+
+  server-check:
+    name: Check backend JavaScript
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - name: Syntax-check server modules
+        run: |
+          find server/src -name '*.js' -print0 | xargs -0 -n1 node --check
+
+  database-migration:
+    name: Validate PostgreSQL schema and migration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: campustrack
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: campustrack
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U campustrack -d campustrack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply base schema
+        env:
+          PGPASSWORD: ci_password
+        run: psql -h localhost -U campustrack -d campustrack -v ON_ERROR_STOP=1 -f server/src/schema.sql
+      - name: Apply CampusTrack 2.0 migration
+        env:
+          PGPASSWORD: ci_password
+        run: psql -h localhost -U campustrack -d campustrack -v ON_ERROR_STOP=1 -f server/migrations/001_campustrack_2.sql
+
+  android-bundle:
+    name: Bundle Android app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install mobile dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: mobile
+      - name: Export Android JavaScript bundle
+        run: npx expo export --platform android --output-dir dist-ci
+        working-directory: mobile
