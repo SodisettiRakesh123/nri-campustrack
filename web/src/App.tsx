@@ -64,8 +64,8 @@ export default function App() {
 
   const [user, setUser] = useState<User | null>(null);
 
-  const [email, setEmail] = useState('admin@nri.edu.in');
-  const [password, setPassword] = useState('ChangeMe123!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   const [buses, setBuses] = useState<Bus[]>([]);
   const [adminBuses, setAdminBuses] = useState<Bus[]>([]);
@@ -463,12 +463,6 @@ export default function App() {
               {busy ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
-
-          <p className="hint">
-            Demo: admin@nri.edu.in · driver1@nri.edu.in · student1@nri.edu.in
-            <br />
-            Password: ChangeMe123!
-          </p>
 
           {message && <p className="notice">{message}</p>}
         </section>
