@@ -5,16 +5,31 @@ services:
       POSTGRES_USER: campustrack
       POSTGRES_PASSWORD: campustrack_dev
       POSTGRES_DB: campustrack
-    ports: ["5432:5432"]
-    volumes: [campustrack_pg:/var/lib/postgresql/data]
+    ports:
+      - "5432:5432"
+    volumes:
+      - campustrack_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campustrack -d campustrack"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
   api:
     build: ./server
     env_file: .env
-    ports: ["4000:4000"]
-    depends_on: [db]
+    environment:
+      DATABASE_URL: postgres://campustrack:campustrack_dev@db:5432/campustrack
+      WEB_ORIGIN: http://localhost:5173
+    ports:
+      - "4000:4000"
+    depends_on:
+      db:
+        condition: service_healthy
   web:
     build: ./web
-    ports: ["5173:5173"]
-    depends_on: [api]
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
 volumes:
   campustrack_pg:
