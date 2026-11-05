@@ -62,6 +62,7 @@ router.post('/trip/end', auth, allow('DRIVER'), async (req, res) => {
     if (!trip.rowCount) throw Object.assign(new Error('No active trip to end'), { status: 409 });
     await c.query(`UPDATE assignments SET status='COMPLETED' WHERE id=$1`, [a.rows[0].id]);
     await c.query(`UPDATE buses SET status='IDLE' WHERE id=$1`, [a.rows[0].bus_id]);
+    await c.query(`UPDATE driver_profiles SET is_available=TRUE WHERE user_id=$1`, [req.user.id]);
     await c.query(
       `INSERT INTO audit_logs(actor_id,action,details) VALUES($1,'TRIP_ENDED',$2)`,
       [req.user.id, JSON.stringify({ tripId: trip.rows[0].id, assignmentId: a.rows[0].id })]
