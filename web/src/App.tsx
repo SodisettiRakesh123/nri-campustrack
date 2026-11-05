@@ -1032,6 +1032,65 @@ export default function App() {
         </section>
       )}
 
+      {user.role === 'ADMIN' && (
+        <section style={{marginTop:30,padding:24,background:'white',borderRadius:14,boxShadow:'0 2px 12px rgba(0,0,0,0.06)'}}>
+          <h2>🎓 Student Management</h2>
+          <p>Import up to 1,000 students per CSV. Required columns: <b>name,email,password</b>; optional columns: phone,busCode. Export Excel sheets as CSV before importing.</p>
+          <form onSubmit={importStudents} style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',margin:'16px 0'}}>
+            <input type="file" accept=".csv,text/csv" onChange={e=>setCsvFile(e.target.files?.[0] || null)} />
+            <button type="submit" disabled={busy || !csvFile}>{busy?'Importing…':'Import students CSV'}</button>
+            {csvFile && <span className="hint">{csvFile.name}</span>}
+          </form>
+          <h3>Students ({students.length})</h3>
+          <div style={{overflowX:'auto'}}>
+            <table style={{width:'100%',borderCollapse:'collapse'}}>
+              <thead><tr><th style={{textAlign:'left',padding:10}}>Student</th><th style={{textAlign:'left',padding:10}}>Email</th><th style={{textAlign:'left',padding:10}}>Phone</th><th style={{textAlign:'left',padding:10}}>Assigned bus</th></tr></thead>
+              <tbody>
+                {students.map(student=><tr key={student.id}>
+                  <td style={{padding:10}}>{student.name}</td><td style={{padding:10}}>{student.email}</td><td style={{padding:10}}>{student.phone||'—'}</td>
+                  <td style={{padding:10}}><select value={student.bus_code||''} onChange={e=>assignStudent(student.id,e.target.value)}><option value="">Unassigned</option>{adminBuses.map(bus=><option key={bus.id} value={bus.code}>{bus.code}</option>)}</select></td>
+                </tr>)}
+                {!students.length && <tr><td colSpan={4} style={{padding:16}}>No student records imported yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {user.role === 'ADMIN' && (
+        <section style={{marginTop:30,padding:24,background:'white',borderRadius:14,boxShadow:'0 2px 12px rgba(0,0,0,0.06)'}}>
+          <h2>🗺️ Route Management</h2>
+          <form onSubmit={createRoute} style={{display:'grid',gap:10,marginTop:16}}>
+            <label>Route name<input value={routeName} onChange={e=>setRouteName(e.target.value)} placeholder="Route 01 - North Campus" required /></label>
+            <label>Description<input value={routeDescription} onChange={e=>setRouteDescription(e.target.value)} placeholder="Optional route description" /></label>
+            <label>Stops (JSON array with name, latitude and longitude)<textarea rows={4} value={routeStopsText} onChange={e=>setRouteStopsText(e.target.value)} /></label>
+            <button type="submit">Create route</button>
+          </form>
+          <h3 style={{marginTop:22}}>Saved routes ({routes.length})</h3>
+          {routes.map(route=><div className="bus-row" key={route.id}><span><b>{route.name}</b><small>{route.description||'No description'} · {route.stops?.length||0} stops</small></span></div>)}
+          {!routes.length && <p className="hint">No routes created yet.</p>}
+        </section>
+      )}
+
+      {user.role === 'ADMIN' && (
+        <section style={{marginTop:30,padding:24,background:'white',borderRadius:14,boxShadow:'0 2px 12px rgba(0,0,0,0.06)'}}>
+          <h2>🧭 Daily Bus Assignments</h2>
+          <form onSubmit={saveAssignment} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:12,marginTop:16}}>
+            <label>Bus<select value={assignBusId} onChange={e=>setAssignBusId(e.target.value)} required><option value="">Choose bus</option>{adminBuses.map(bus=><option key={bus.id} value={bus.id}>{bus.code}</option>)}</select></label>
+            <label>Route<select value={assignRouteId} onChange={e=>setAssignRouteId(e.target.value)}><option value="">No route</option>{routes.map(route=><option key={route.id} value={route.id}>{route.name}</option>)}</select></label>
+            <label>Primary driver<select value={assignPrimary} onChange={e=>setAssignPrimary(e.target.value)} required><option value="">Choose verified driver</option>{drivers.filter(driver=>driver.is_verified&&driver.is_available).map(driver=><option key={driver.id} value={driver.id}>{driver.name}</option>)}</select></label>
+            <label>Backup driver<select value={assignBackup} onChange={e=>setAssignBackup(e.target.value)}><option value="">No backup</option>{drivers.filter(driver=>driver.is_verified&&driver.is_available&&String(driver.id)!==assignPrimary).map(driver=><option key={driver.id} value={driver.id}>{driver.name}</option>)}</select></label>
+            <div style={{display:'flex',alignItems:'end'}}><button type="submit">Save bus assignment</button></div>
+          </form>
+          <h3 style={{marginTop:22}}>Today's assignments ({assignments.length})</h3>
+          <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}>
+            <thead><tr><th style={{textAlign:'left',padding:10}}>Bus</th><th style={{textAlign:'left',padding:10}}>Route</th><th style={{textAlign:'left',padding:10}}>Primary</th><th style={{textAlign:'left',padding:10}}>Backup</th><th style={{textAlign:'left',padding:10}}>Active driver</th><th style={{textAlign:'left',padding:10}}>Status</th></tr></thead>
+            <tbody>{assignments.map(a=><tr key={a.id}><td style={{padding:10}}>{a.bus_code}</td><td style={{padding:10}}>{a.route_name||'—'}</td><td style={{padding:10}}>{a.primary_driver_name}</td><td style={{padding:10}}>{a.backup_driver_name||'—'}</td><td style={{padding:10}}>{a.active_driver_name}</td><td style={{padding:10}}>{a.status}</td></tr>)}
+            {!assignments.length&&<tr><td colSpan={6} style={{padding:16}}>No assignments for today.</td></tr>}</tbody>
+          </table></div>
+        </section>
+      )}
+
       <footer>
         CampusTrack · NRI Institute of Technology · GPS updates are visible
         only to authorized users.
