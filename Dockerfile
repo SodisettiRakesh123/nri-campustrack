@@ -19,4 +19,4 @@ COPY server/ ./
 COPY --from=web-build /workspace/web/dist /app/web-dist
 ENV WEB_DIST_DIR=/app/web-dist
 EXPOSE 4000
-CMD ["sh", "-c", "npm run db:init && npm run db:migrate && npm start"]
+CMD ["sh", "-c", "npm run db:init && npm run db:migrate && npm run db:bootstrap-admin && npm start"]
