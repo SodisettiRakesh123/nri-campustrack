@@ -27,3 +27,7 @@ npx eas build --platform android
 ```
 
 A production EAS project, signing credentials, privacy policy, Play Console listing and institute approval are still required. Do not commit secrets or signing keys.
+
+## Push notifications
+
+The app requests Android notification permission and registers its Expo push token with the API after sign-in. Set `EXPO_PUBLIC_EAS_PROJECT_ID` in the EAS environment. Configure Android FCM credentials for the EAS project with `eas credentials`; the backend sends replacement-duty alerts through Expo Push Service. Test on a development or production build, not Expo Go.
