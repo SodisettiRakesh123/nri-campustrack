@@ -80,3 +80,24 @@ The demo map uses sample coordinates near the college region. Set real route sto
 - Add route/stop editor, geofencing, ETA engine, notifications, student-to-bus assignment import, and audit UI.
 - Add explicit GPS consent, retention/deletion policy, and role-based access reviews.
 - Load-test 100 buses with 5–10 second location updates.
+
+
+## CampusTrack 2.0 implementation notes
+
+### Apply the additive database migration
+
+After deploying the existing base schema, apply the new migration once:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/migrations/001_campustrack_2.sql
+```
+
+This adds in-app notifications, breakdown reports, driver verification/availability, and database safeguards for active trips and replacement requests. Existing drivers are intentionally unverified until an administrator verifies them in Driver Management. Only verified and available drivers can accept backup duty.
+
+### Android client
+
+See [mobile/README.md](mobile/README.md). Set `EXPO_PUBLIC_API_URL` to the API host (HTTPS in production), install the Expo dependencies, and build an Android development client. Background GPS requires explicit Android location permissions and a foreground-service notification. It can still be interrupted by force-stop, battery management or network loss.
+
+### Remaining production setup
+
+Configure the production PostgreSQL database, HTTPS API origin, push-notification provider credentials, Google Maps key, Android signing/EAS credentials, backups, privacy policy and Play Console listing. Run database migrations and integration tests in staging before using live student or driver accounts. Never commit secrets.
