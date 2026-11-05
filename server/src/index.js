@@ -237,6 +237,39 @@ app.post('/api/driver/location', auth, allow('DRIVER'), async (req, res) => {
 });
 
 // CREATE REPLACEMENT REQUEST
+async function sendPushToUsers(userIds, title, body, data = {}) {
+  try {
+    const ids = [...new Set(userIds.filter(Boolean).map(Number))];
+    if (!ids.length) return;
+    const q = await pool.query(
+      'SELECT expo_push_token FROM push_tokens WHERE user_id=ANY($1::int[])',
+      [ids]
+    );
+    const messages = q.rows.map(row => ({
+      to: row.expo_push_token,
+      sound: 'default',
+      title,
+      body,
+      data,
+      priority: 'high'
+    }));
+    for (let i = 0; i < messages.length; i += 100) {
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(messages.slice(i, i + 100))
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error('Expo push service returned ' + response.status + ': ' + detail);
+      }
+    }
+  } catch (error) {
+    // Push delivery is best-effort; never roll back a valid transport assignment.
+    console.error('Push notification delivery failed:', error.message);
+  }
+}
+
 async function createReplacement(assignment, absentDriverId) {
   const a = await pool.query(
     `SELECT a.backup_driver_id, dp.is_verified, dp.is_available
@@ -281,6 +314,8 @@ async function createReplacement(assignment, absentDriverId) {
     backupDriverId: backup
   };
   io.to('user:' + backup).emit('replacement:created', replacementEvent);
+  const students = await pool.query('SELECT student_id FROM student_bus WHERE bus_id=$1', [assignment.bus_id]);
+  await sendPushToUsers([backup, ...students.rows.map(row => row.student_id)], 'CampusTrack bus duty update', 'A driver replacement is being arranged for your bus.', { busId: assignment.bus_id, type: 'driver-replacement' });
   io.to('bus:' + assignment.bus_id).emit('replacement:created', replacementEvent);
   io.to('role:ADMIN').emit('replacement:created', replacementEvent);
 
@@ -475,6 +510,8 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
     io.to('bus:' + assignment.rows[0].bus_id).emit('assignment:changed', assignmentEvent);
     io.to('user:' + req.user.id).emit('assignment:changed', assignmentEvent);
     io.to('role:ADMIN').emit('assignment:changed', assignmentEvent);
+    const studentRows = await c.query('SELECT student_id FROM student_bus WHERE bus_id=$1', [assignment.rows[0].bus_id]);
+    await sendPushToUsers(studentRows.rows.map(row => row.student_id), 'CampusTrack driver confirmed', 'A verified replacement driver has accepted your bus duty.', { busId: assignment.rows[0].bus_id, type: 'driver-confirmed' });
 
     res.json({
       ok: true,
