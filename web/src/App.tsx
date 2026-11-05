@@ -24,6 +24,10 @@ type User = {
   role: 'ADMIN' | 'DRIVER' | 'STUDENT';
 };
 
+type Student = { id:number; name:string; email:string; phone:string|null; bus_code:string|null };
+type CampusRoute = { id:number; name:string; description:string|null; stops:any[] };
+type Assignment = { id:number; bus_id:number; route_id:number|null; primary_driver_id:number; backup_driver_id:number|null; active_driver_id:number; bus_code:string; route_name:string|null; primary_driver_name:string; backup_driver_name:string|null; active_driver_name:string; status:string };
+
 type Driver = {
   id: number;
   name: string;
@@ -71,6 +75,17 @@ export default function App() {
   const [adminBuses, setAdminBuses] = useState<Bus[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [routes, setRoutes] = useState<CampusRoute[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [routeName, setRouteName] = useState('');
+  const [routeDescription, setRouteDescription] = useState('');
+  const [routeStopsText, setRouteStopsText] = useState('[{"name":"Main Gate","latitude":16.44,"longitude":80.56}]');
+  const [assignBusId, setAssignBusId] = useState('');
+  const [assignRouteId, setAssignRouteId] = useState('');
+  const [assignPrimary, setAssignPrimary] = useState('');
+  const [assignBackup, setAssignBackup] = useState('');
 
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -136,15 +151,22 @@ export default function App() {
       setBuses(bd.buses || []);
 
       if (md.user.role === 'ADMIN') {
-        const [adminResponse, driverResponse] = await Promise.all([
+        const [adminResponse, driverResponse, studentResponse, routeResponse, assignmentResponse] = await Promise.all([
           api('/admin/buses', token),
-          api('/admin/drivers', token)
+          api('/admin/drivers', token),
+          api('/admin/students', token),
+          api('/admin/routes', token),
+          api('/admin/assignments', token)
         ]);
 
         if (adminResponse.ok) {
           const adminData = await adminResponse.json();
           setAdminBuses(adminData.buses || []);
         }
+
+        if (studentResponse.ok) setStudents((await studentResponse.json()).students || []);
+        if (routeResponse.ok) setRoutes((await routeResponse.json()).routes || []);
+        if (assignmentResponse.ok) setAssignments((await assignmentResponse.json()).assignments || []);
 
         if (driverResponse.ok) {
           const driverData = await driverResponse.json();
@@ -187,6 +209,70 @@ export default function App() {
       s.disconnect();
     };
   }, [token]);
+
+  async function importStudents(e: React.FormEvent) {
+    e.preventDefault();
+    if (!csvFile) { setMessage('Choose a CSV file first'); return; }
+    try {
+      setBusy(true);
+      const csv = await csvFile.text();
+      const r = await api('/admin/students/import-csv', token, {
+        method: 'POST', body: JSON.stringify({ csv })
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Student import failed');
+      setMessage(d.message || 'Students imported');
+      setCsvFile(null);
+      await load();
+    } catch (e) { setMessage((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function createRoute(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const stops = JSON.parse(routeStopsText);
+      if (!Array.isArray(stops)) throw Error('Stops must be a JSON array');
+      const r = await api('/admin/routes', token, {
+        method: 'POST',
+        body: JSON.stringify({ name: routeName, description: routeDescription, stops })
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Unable to create route');
+      setMessage('Route created');
+      setRouteName(''); setRouteDescription('');
+      await load();
+    } catch (e) { setMessage((e as Error).message); }
+  }
+
+  async function saveAssignment(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const r = await api('/admin/assignments', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          busId: Number(assignBusId), routeId: assignRouteId ? Number(assignRouteId) : null,
+          primaryDriverId: Number(assignPrimary), backupDriverId: assignBackup ? Number(assignBackup) : null
+        })
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Unable to assign bus');
+      setMessage('Bus and driver assignment saved');
+      await load();
+    } catch (e) { setMessage((e as Error).message); }
+  }
+
+  async function assignStudent(studentId: number, busCode: string) {
+    try {
+      const r = await api('/admin/students/' + studentId + '/assign-bus', token, {
+        method: 'POST', body: JSON.stringify({ busCode })
+      });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'Unable to update student bus');
+      setMessage(d.message || 'Student assignment updated');
+      await load();
+    } catch (e) { setMessage((e as Error).message); }
+  }
 
   async function action(path: string, body?: unknown) {
     try {
