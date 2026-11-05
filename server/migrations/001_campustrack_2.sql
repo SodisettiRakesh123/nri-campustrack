@@ -34,11 +34,24 @@ INSERT INTO driver_profiles(user_id)
   SELECT id FROM users WHERE role='DRIVER'
   ON CONFLICT(user_id) DO NOTHING;
 
+-- Resolve any historical duplicate open trips before adding the one-open-trip constraint.
+WITH ranked AS (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY bus_id ORDER BY started_at DESC, id DESC) AS rn
+  FROM trips WHERE ended_at IS NULL
+)
+UPDATE trips SET ended_at=now() WHERE id IN (SELECT id FROM ranked WHERE rn>1);
+
 -- Enforce at most one active trip per bus, including concurrent requests.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_trip_per_bus
   ON trips(bus_id) WHERE ended_at IS NULL;
 
 -- Prevent duplicate pending backup requests for the same assignment.
+WITH ranked_requests AS (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY assignment_id ORDER BY created_at DESC, id DESC) AS rn
+  FROM replacement_requests WHERE status='PENDING'
+)
+UPDATE replacement_requests SET status='SUPERSEDED'
+WHERE id IN (SELECT id FROM ranked_requests WHERE rn>1);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_pending_replacement_per_assignment
   ON replacement_requests(assignment_id) WHERE status='PENDING';
 
