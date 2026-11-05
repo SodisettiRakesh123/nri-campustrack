@@ -12,6 +12,7 @@ import { pool } from './db.js';
 import { auth, allow } from './auth.js';
 import adminBuses from './admin-buses.js';
 import adminDrivers from './admin-drivers.js';
+import adminStudents from './admin-students.js';
 import driverOperations from './driver-operations.js';
 
 dotenv.config();
@@ -42,7 +43,7 @@ io.use((socket, next) => {
 });
 
 app.use(cors({ origin: webOrigin }));
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '2mb' }));
 
 // HEALTH CHECK
 app.get('/api/health', (_, res) => {
@@ -52,6 +53,7 @@ app.get('/api/health', (_, res) => {
 // ADMIN MANAGEMENT APIs
 app.use('/api/admin/buses', adminBuses);
 app.use('/api/admin/drivers', adminDrivers);
+app.use('/api/admin/students', adminStudents);
 app.use('/api', driverOperations);
 
 // LOGIN
