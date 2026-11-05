@@ -15,6 +15,9 @@ try {
       `INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,$4)
        ON CONFLICT(email) DO NOTHING`, [name,email,hash,role]);
   }
+  await client.query(`INSERT INTO driver_profiles(user_id)
+    SELECT id FROM users WHERE role='DRIVER'
+    ON CONFLICT(user_id) DO NOTHING`);
   await client.query(`INSERT INTO routes(name,description)
     SELECT 'Route 01 - College Loop','Sample route; replace with verified stops'
     WHERE NOT EXISTS (SELECT 1 FROM routes WHERE name='Route 01 - College Loop')`);
