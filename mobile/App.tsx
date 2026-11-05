@@ -67,13 +67,13 @@ export default function App() {
   }
 
   async function checkIn() {
-    try { await request('/api/driver/check-in'); setStatus('Duty check-in confirmed'); }
-    catch (error) { Alert.alert('Check-in', (error as Error).message); }
+    try { await request('/api/driver/check-in'); setStatus('Duty check-in confirmed'); return true; }
+    catch (error) { Alert.alert('Check-in', (error as Error).message); return false; }
   }
 
   async function startTracking() {
     try {
-      await checkIn();
+      if (!await checkIn()) throw new Error('Duty check-in is required before GPS sharing.');
       await beginBackgroundTracking();
       setTracking(true); setStatus('Live GPS sharing is active');
     } catch (error) { Alert.alert('GPS setup', (error as Error).message); }
