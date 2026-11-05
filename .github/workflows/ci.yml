@@ -108,3 +108,11 @@ jobs:
       - name: Export Android JavaScript bundle
         run: npx expo export --platform android --output-dir dist-ci
         working-directory: mobile
+
+  production-container:
+    name: Build combined production container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t nri-campustrack:ci .
