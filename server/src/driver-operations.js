@@ -153,6 +153,46 @@ router.delete('/notifications/register-token', auth, async (req, res) => {
   }
 });
 
+router.get('/admin/breakdown-reports', auth, allow('ADMIN'), async (_req, res) => {
+  try {
+    const q = await pool.query(
+      `SELECT br.id,br.description,br.status,br.created_at,b.code AS bus_code,
+        u.name AS driver_name,r.name AS route_name
+       FROM breakdown_reports br
+       JOIN buses b ON b.id=br.bus_id
+       JOIN users u ON u.id=br.driver_id
+       LEFT JOIN routes r ON r.id=(SELECT route_id FROM assignments WHERE id=br.assignment_id)
+       ORDER BY br.created_at DESC LIMIT 200`
+    );
+    res.json({ reports: q.rows });
+  } catch (error) {
+    res.status(500).json({ error: 'Unable to load breakdown reports. Apply the database migration first.' });
+  }
+});
+
+router.patch('/admin/breakdown-reports/:id', auth, allow('ADMIN'), async (req, res) => {
+  const status = String(req.body.status || '').toUpperCase();
+  if (!['ACKNOWLEDGED','RESOLVED'].includes(status)) {
+    return res.status(400).json({ error: 'Status must be ACKNOWLEDGED or RESOLVED' });
+  }
+  try {
+    const q = await pool.query(
+      `UPDATE breakdown_reports SET status=$1,
+       resolved_at=CASE WHEN $1='RESOLVED' THEN now() ELSE resolved_at END
+       WHERE id=$2 RETURNING id,status`,
+      [status,req.params.id]
+    );
+    if (!q.rowCount) return res.status(404).json({ error: 'Breakdown report not found' });
+    await pool.query(
+      `INSERT INTO audit_logs(actor_id,action,details) VALUES($1,'BREAKDOWN_STATUS_CHANGED',$2)`,
+      [req.user.id,JSON.stringify({ reportId: q.rows[0].id, status })]
+    );
+    res.json({ ok: true, report: q.rows[0] });
+  } catch (error) {
+    res.status(500).json({ error: 'Unable to update breakdown report' });
+  }
+});
+
 router.get('/notifications', auth, async (req, res) => {
   try {
     const q = await pool.query(
