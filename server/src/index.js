@@ -165,6 +165,8 @@ app.post('/api/driver/check-in', auth, allow('DRIVER'), async (req, res) => {
       });
     }
 
+    await pool.query('UPDATE driver_profiles SET is_available=FALSE WHERE user_id=$1', [req.user.id]);
+
     await pool.query(
       `INSERT INTO audit_logs(actor_id,action,details)
        VALUES($1,'DRIVER_CHECK_IN',$2)`,
