@@ -44,6 +44,10 @@ jobs:
   database-migration:
     name: Validate PostgreSQL schema and migration
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgres://campustrack:ci_password@localhost:5432/campustrack
+      JWT_SECRET: campus-track-ci-only-secret-change-for-real-use
+      PORT: 4000
     services:
       postgres:
         image: postgres:16
@@ -70,6 +74,22 @@ jobs:
         env:
           PGPASSWORD: ci_password
         run: psql -h localhost -U campustrack -d campustrack -v ON_ERROR_STOP=1 -f server/migrations/001_campustrack_2.sql
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: server
+      - name: Seed integration database
+        run: npm run db:seed
+        working-directory: server
+      - name: Start API and verify health endpoint
+        working-directory: server
+        run: |
+          npm start > /tmp/campustrack-api.log 2>&1 &
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:4000/api/health; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/campustrack-api.log
+          exit 1
 
   android-bundle:
     name: Bundle Android app
