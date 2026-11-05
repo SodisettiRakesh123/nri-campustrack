@@ -98,9 +98,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22.13
       - name: Install mobile dependencies
         run: npm install --no-audit --no-fund
+        working-directory: mobile
+      - name: Align Expo SDK dependencies
+        run: npx expo install --fix
         working-directory: mobile
       - name: Export Android JavaScript bundle
         run: npx expo export --platform android --output-dir dist-ci
