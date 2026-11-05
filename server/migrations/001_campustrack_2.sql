@@ -23,6 +23,17 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_user_created
   ON notifications(user_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS driver_profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  is_available BOOLEAN NOT NULL DEFAULT TRUE,
+  verified_by INTEGER REFERENCES users(id),
+  verified_at TIMESTAMPTZ
+);
+INSERT INTO driver_profiles(user_id)
+  SELECT id FROM users WHERE role='DRIVER'
+  ON CONFLICT(user_id) DO NOTHING;
+
 -- Enforce at most one active trip per bus, including concurrent requests.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_trip_per_bus
   ON trips(bus_id) WHERE ended_at IS NULL;
