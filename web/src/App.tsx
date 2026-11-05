@@ -170,7 +170,7 @@ export default function App() {
   useEffect(() => {
     if (!token) return;
 
-    const s = io();
+    const s = io({ auth: { token } });
 
     s.on('bus:location', (loc: Partial<Bus>) => {
       setBuses(old =>
