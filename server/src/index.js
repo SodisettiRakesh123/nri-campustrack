@@ -513,6 +513,8 @@ app.post('/api/driver/replacement-requests/:id/accept', auth, allow('DRIVER'), a
 
     await c.query('COMMIT');
 
+    io.in('user:' + rr.absent_driver_id).socketsLeave('bus:' + assignment.rows[0].bus_id);
+    io.in('user:' + req.user.id).socketsJoin('bus:' + assignment.rows[0].bus_id);
     const assignmentEvent = { assignmentId: rr.assignment_id, newDriverId: req.user.id, busId: assignment.rows[0].bus_id };
     io.to('bus:' + assignment.rows[0].bus_id).emit('assignment:changed', assignmentEvent);
     io.to('user:' + req.user.id).emit('assignment:changed', assignmentEvent);
