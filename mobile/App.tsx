@@ -21,6 +21,7 @@ export default function App() {
   const [tracking, setTracking] = useState(false);
   const [studentBuses, setStudentBuses] = useState<any[]>([]);
   const [driverRequests, setDriverRequests] = useState<any[]>([]);
+  const [breakdownDescription, setBreakdownDescription] = useState('');
 
   useEffect(() => {
     SecureStore.getItemAsync('campustrack_token').then(saved => {
@@ -142,6 +143,11 @@ export default function App() {
 
   async function endTrip() { try { await request('/api/driver/trip/end'); await endBackgroundTracking(); setTracking(false); setStatus('Trip completed and GPS sharing stopped'); } catch (error) { Alert.alert('End trip', (error as Error).message); } }
 
+  async function reportBreakdown() {
+    try { await request('/api/driver/breakdown', { description: breakdownDescription }); setBreakdownDescription(''); setStatus('Breakdown report sent to transport admin'); }
+    catch (error) { Alert.alert('Breakdown report', (error as Error).message); }
+  }
+
   async function reportAbsence() {
     try { await request('/api/driver/report-absence'); setStatus('Absence reported to transport admin'); }
     catch (error) { Alert.alert('Report absence', (error as Error).message); }
@@ -173,6 +179,9 @@ export default function App() {
             <TouchableOpacity style={styles.secondary} onPress={startTrip}><Text style={styles.secondaryText}>Start trip</Text></TouchableOpacity>
             <TouchableOpacity style={styles.secondary} onPress={endTrip}><Text style={styles.secondaryText}>End trip & stop GPS</Text></TouchableOpacity>
             <TouchableOpacity style={styles.secondary} onPress={reportAbsence}><Text style={styles.secondaryText}>Report absence / request backup</Text></TouchableOpacity>
+            <Text style={styles.label}>Report a bus breakdown</Text>
+            <TextInput style={styles.input} value={breakdownDescription} onChangeText={setBreakdownDescription} placeholder="Describe the issue" multiline />
+            <TouchableOpacity style={styles.secondary} onPress={reportBreakdown} disabled={breakdownDescription.trim().length < 5}><Text style={styles.secondaryText}>Send breakdown report</Text></TouchableOpacity>
             <Text style={styles.heading}>Backup duty requests</Text>
             {driverRequests.map(item => <View key={item.id} style={styles.status}><Text style={styles.statusText}>Bus {item.bus_code} · {item.route_name || 'Route'}</Text><TouchableOpacity style={styles.primary} onPress={() => acceptReplacement(item.id)}><Text style={styles.primaryText}>Accept replacement duty</Text></TouchableOpacity></View>)}
             {!driverRequests.length ? <Text style={styles.note}>No pending backup requests.</Text> : null}
