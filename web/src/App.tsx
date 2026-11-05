@@ -935,7 +935,7 @@ export default function App() {
 
                 {filteredDrivers.length === 0 && (
                   <tr>
-                    <td colSpan={5} style={{ padding: 16 }}>
+                    <td colSpan={6} style={{ padding: 16 }}>
                       No drivers found.
                     </td>
                   </tr>
