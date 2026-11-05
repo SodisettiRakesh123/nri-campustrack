@@ -122,6 +122,37 @@ router.post('/driver/breakdown', auth, allow('DRIVER'), async (req, res) => {
   }
 });
 
+router.post('/notifications/register-token', auth, async (req, res) => {
+  const token = String(req.body.token || '').trim();
+  const platform = String(req.body.platform || '').toLowerCase();
+  if (!/^(Expo|Exponent)PushToken\\[[^\\]]+\\]$/.test(token) || !['android','ios'].includes(platform)) {
+    return res.status(400).json({ error: 'A valid Expo push token and android/ios platform are required' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO push_tokens(user_id,expo_push_token,platform)
+       VALUES($1,$2,$3)
+       ON CONFLICT(expo_push_token) DO UPDATE
+       SET user_id=EXCLUDED.user_id,platform=EXCLUDED.platform,updated_at=now()`,
+      [req.user.id, token, platform]
+    );
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    console.error('Push token registration failed:', error);
+    res.status(500).json({ error: 'Unable to register this device for notifications' });
+  }
+});
+
+router.delete('/notifications/register-token', auth, async (req, res) => {
+  const token = String(req.body.token || '').trim();
+  try {
+    await pool.query('DELETE FROM push_tokens WHERE user_id=$1 AND expo_push_token=$2', [req.user.id, token]);
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: 'Unable to unregister this device' });
+  }
+});
+
 router.get('/notifications', auth, async (req, res) => {
   try {
     const q = await pool.query(
