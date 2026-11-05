@@ -6,7 +6,7 @@ const router = express.Router();
 
 // Start one trip for the driver's currently active assignment.
 // The assignment row is locked so two devices cannot start the same duty.
-router.post('/trip/start', auth, allow('DRIVER'), async (req, res) => {
+router.post('/driver/trip/start', auth, allow('DRIVER'), async (req, res) => {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -44,7 +44,7 @@ router.post('/trip/start', auth, allow('DRIVER'), async (req, res) => {
   } finally { c.release(); }
 });
 
-router.post('/trip/end', auth, allow('DRIVER'), async (req, res) => {
+router.post('/driver/trip/end', auth, allow('DRIVER'), async (req, res) => {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
