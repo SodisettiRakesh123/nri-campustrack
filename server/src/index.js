@@ -1,6 +1,7 @@
 
 import express from 'express';
 import http from 'node:http';
+import path from 'node:path';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -22,7 +23,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.includes('replace-this')) 
 const app = express();
 const server = http.createServer(app);
 
-const webOrigin = process.env.WEB_ORIGIN || 'http://localhost:5173';
+const webOrigin = process.env.WEB_ORIGIN || (process.env.RAILWAY_PUBLIC_DOMAIN ? 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN : 'http://localhost:5173');
 
 const io = new Server(server, {
   cors: { origin: webOrigin }
@@ -528,6 +529,15 @@ app.post('/api/admin/assignments', auth, allow('ADMIN'), async (req, res) => {
     res.status(500).json({ error: 'Unable to save assignment' });
   }
 });
+
+// Serve the compiled dashboard from the same origin in the production container.
+if (process.env.WEB_DIST_DIR) {
+  app.use(express.static(process.env.WEB_DIST_DIR));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(process.env.WEB_DIST_DIR, 'index.html'));
+  });
+}
 
 // SOCKET.IO
 io.on('connection', async socket => {
